@@ -83,7 +83,7 @@
   },
   "overrides": {
     "@tootallnate/once": "^3.0.1",
-    "glob": "^14.0.3",
+    "glob": "^14.0.7",
     "minimatch": "^11.0.3",
     "serialize-javascript": "^7.0.3",
     "tar": "^7.5.8"
