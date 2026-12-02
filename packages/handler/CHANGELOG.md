@@ -5,7 +5,8 @@
 - handler: **security** — rules are matched against a canonical request URI
   (port of `Lemonldap::NG::Handler::Main::canonicalUri()`): decoded until stable
   (`%2f`, `%252f`), duplicate slashes removed, query string kept. This completes
-  the CVE-2020-24660 fix
+  the CVE-2020-24660 fix (see
+  [GHSA-74vj-gq94-gp9r](https://github.com/LemonLDAPNG/lemonldap-ng.js/security/advisories/GHSA-74vj-gq94-gp9r))
 - handler: **security** — a raw or decoded `.`/`..` segment is refused (400) and
   rules are matched case-insensitively (`(?-i:...)` opts out): Node.js routers
   do not normalize dot segments and may ignore case
