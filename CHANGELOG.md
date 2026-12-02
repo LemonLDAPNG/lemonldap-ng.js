@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.10.1
+
+- handler: **security** — location rules are matched against a canonical request
+  URI, ported from `Lemonldap::NG::Handler::Main::canonicalUri()`: the path is
+  percent-decoded (including `%2f`) and duplicate slashes are removed, and the
+  query string is kept for rules that contain GET parameters. The previous
+  normalization did not decode `%2f`, so a deny rule such as `^/admin/secret`
+  was bypassed by `/admin%2fsecret` (matched by a permissive `^/admin` rule
+  instead). This completes the CVE-2020-24660 fix
+- handler: **security** — the path is decoded until it is stable, since a
+  Node.js application or its framework may decode it more than once: `%252f`,
+  `%25252f`, ... are seen as `/`
+- handler: **security** — a raw or decoded `.` or `..` segment is now refused
+  with a 400 instead of being removed. Node.js routers do not normalize dot
+  segments: Express routes `/admin/..%2Fpublic` and `/admin/../public` under
+  `/admin` while a normalized path would be `/public`, so a deny rule could be
+  bypassed by a skip rule on `/public`. A front web server that normalizes dot
+  segments itself is not affected, since the handler then receives the
+  normalized path
+- handler: **security** — rules are matched case-insensitively, since an
+  application may run on a case-insensitive file system (macOS, Windows) or
+  router: `^/admin/secret` now matches `/ADMIN/SECRET`. A rule can opt out with
+  `(?-i:...)`, which RE2 honours inside a case-insensitive expression
+- handler: **security** — a rule is tried against the canonical path and query,
+  then against the path alone: `^/admin$` still applies to `/admin?x=1`, as it
+  did before the query string was kept, while a rule containing GET parameters
+  keeps working. A `?` decoded from `%3f` in the path stays encoded: it belongs
+  to the path, not to the query string, so `^/public$` is not applied to
+  `/public%3Fx`
+- handler: **security** — the Host header is validated (hostname or IP address
+  with an optional port; underscores are accepted for Docker Compose service
+  names) and a malformed one is refused with a 400, since it ended up in the
+  URLs built for redirections. The virtual host is then resolved from it (port,
+  IPv6 brackets and trailing dot removed, case folded, aliases applied), and
+  the maintenance mode and the HTTPS setting use that value instead of the raw
+  one
+- handler: virtual host configuration keys (`nodeVhosts`, `locationRules`,
+  `exportedHeaders`, `vhostOptions` and their aliases) are now matched
+  case-insensitively, like the Host header, so a configuration written with
+  `App.example.com` keeps working instead of being ignored
+- handler: the client is redirected with the URI it actually requested, its
+  percent-encoded path included, and the `url` parameter sent to the portal is
+  the base64 of that URL, percent-escaped (`+`, `/`, `=`) as the Perl handler
+  does, instead of a percent-encoded URL encoded a second time
+- handler: the URI is escaped before being written in logs, so that a decoded
+  CR/LF can not forge log entries
+- safelib: `hostname()` returns the Host header without port, IPv6 brackets and
+  trailing dot, in lower case, like the handler does to resolve the virtual
+  host
+- handler: the `normalize-url` dependency is dropped
+- handler: the obsolete Jest tests (`express.test.js`) are replaced by Vitest
+  tests: `canonicalUri.test.ts` and `handlerMain.test.ts`
+
 ## 0.10.0
 
 - All packages: ship `.d.mts` declarations and declare per-condition
