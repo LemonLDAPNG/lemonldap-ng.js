@@ -117,7 +117,11 @@ abstract class HandlerInit implements MsgActionHandler {
     if (this.localConf.nodeVhosts === undefined)
       // istanbul ignore next
       throw new Error("No Virtualhosts configured for Node.js");
-    this.vhostList = this.localConf.nodeVhosts.split(/[,\s]+/);
+    // Virtual host names are case-insensitive: keep them lower case, as the
+    // Host header is normalized the same way in resolveAlias()
+    this.vhostList = this.localConf.nodeVhosts
+      .split(/[,\s]+/)
+      .map((vhost: string) => vhost.toLowerCase());
   }
 
   reload() {
@@ -153,7 +157,7 @@ abstract class HandlerInit implements MsgActionHandler {
                     // @ts-ignore: val is a number
                     const val: number = conf.vhostOptions[vhost][name];
                     // @ts-ignore; k is in TSV type
-                    if (val > 0) this.tsv[k][vhost] = val;
+                    if (val > 0) this.tsv[k][vhost.toLowerCase()] = val;
                   });
                 }
               }
@@ -217,42 +221,50 @@ abstract class HandlerInit implements MsgActionHandler {
              */
 
             Object.keys(conf.locationRules).forEach((vhost: string) => {
-              if (this.vhostList.indexOf(vhost) == -1) return;
-              this.tsv.locationCount[vhost] = 0;
+              // Configuration keys are matched case-insensitively too
+              const name = vhost.toLowerCase();
+              if (this.vhostList.indexOf(name) == -1) return;
+              this.tsv.locationCount[name] = 0;
               [
                 "locationRegexp",
                 "locationProtection",
                 "locationCondition",
               ].forEach((k) => {
                 // @ts-ignore: fields declared in TSV type
-                if (this.tsv[k][vhost] === undefined) this.tsv[k][vhost] = [];
+                if (this.tsv[k][name] === undefined) this.tsv[k][name] = [];
               });
-              if (!this.safe[vhost]) this.safe[vhost] = new SafeLib(conf);
+              if (!this.safe[name]) this.safe[name] = new SafeLib(conf);
 
               // @ts-ignore conf.locationRules[vhost] exists
               const rules = conf.locationRules[vhost];
               Object.keys(rules).forEach((url) => {
                 const [cond, prot] = this.conditionSub(
                   rules[url],
-                  this.safe[vhost],
+                  this.safe[name],
                 );
                 if (url === "default") {
-                  this.tsv.defaultCondition[vhost] = cond;
-                  this.tsv.defaultProtection[vhost] = prot;
+                  this.tsv.defaultCondition[name] = cond;
+                  this.tsv.defaultProtection[name] = prot;
                 } else {
-                  this.tsv.locationCondition[vhost].push(cond);
-                  this.tsv.locationProtection[vhost].push(prot);
-                  this.tsv.locationRegexp[vhost].push(
-                    new RE2(url.replace(/\(\?#.*?\)/g, "")),
+                  this.tsv.locationCondition[name].push(cond);
+                  this.tsv.locationProtection[name].push(prot);
+                  this.tsv.locationRegexp[name].push(
+                    // Rules are matched case-insensitively: a Node.js
+                    // application often runs on a case-insensitive file
+                    // system (macOS, Windows) or router, so "/ADMIN/SECRET"
+                    // can serve the resource a "^/admin/secret" rule denies.
+                    // A rule can opt out with "(?-i:...)", which RE2 honours
+                    // inside a case-insensitive expression
+                    new RE2(url.replace(/\(\?#.*?\)/g, ""), "i"),
                   );
-                  this.tsv.locationCount[vhost]++;
+                  this.tsv.locationCount[name]++;
                 }
               });
-              if (!this.tsv.defaultCondition[vhost]) {
+              if (!this.tsv.defaultCondition[name]) {
                 // istanbul ignore next
-                this.tsv.defaultCondition[vhost] = () => true;
+                this.tsv.defaultCondition[name] = () => true;
                 // istanbul ignore next
-                this.tsv.defaultProtection[vhost] = 0;
+                this.tsv.defaultProtection[name] = 0;
               }
             });
 
@@ -262,26 +274,26 @@ abstract class HandlerInit implements MsgActionHandler {
 
             if (conf.exportedHeaders !== undefined) {
               Object.keys(conf.exportedHeaders).forEach((vhost: string) => {
+                const name = vhost.toLowerCase();
                 // @ts-ignore
                 const headers = <{ [k: string]: string }>(
                   // @ts-ignore: conf.exportedHeaders[vhost] is defined
                   conf.exportedHeaders[vhost]
                 );
-                if (this.vhostList.indexOf(vhost) == -1) return;
-                if (!this.tsv.headerList[vhost])
-                  this.tsv.headerList[vhost] = [];
+                if (this.vhostList.indexOf(name) == -1) return;
+                if (!this.tsv.headerList[name]) this.tsv.headerList[name] = [];
                 let sub = "";
-                Object.keys(headers).forEach((name: string) => {
-                  this.tsv.headerList[vhost].push(name);
-                  sub += `'${name}': ${this.substitute(headers[name])},`;
+                Object.keys(headers).forEach((header: string) => {
+                  this.tsv.headerList[name].push(header);
+                  sub += `'${header}': ${this.substitute(headers[header])},`;
                 });
                 sub = sub.replace(/,$/, "");
                 vm.runInContext(
                   `fg = function(session) {return {${sub}};}`,
-                  this.safe[vhost],
+                  this.safe[name],
                 );
                 // @ts-ignore: fg is now defined
-                this.tsv.forgeHeaders[vhost] = this.safe[vhost].fg;
+                this.tsv.forgeHeaders[name] = this.safe[name].fg;
               });
             }
 
@@ -296,7 +308,8 @@ abstract class HandlerInit implements MsgActionHandler {
                 if (conf.vhostOptions[vhost].aliases) {
                   // @ts-ignore: conf.vhostOptions[vhost] is defined
                   conf.vhostOptions[vhost].aliases.forEach((alias: string) => {
-                    this.tsv.vhostAlias[alias] = vhost;
+                    this.tsv.vhostAlias[alias.toLowerCase()] =
+                      vhost.toLowerCase();
                   });
                 }
               });

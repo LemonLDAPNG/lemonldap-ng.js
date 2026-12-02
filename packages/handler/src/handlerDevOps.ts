@@ -81,6 +81,8 @@ class LemonldapNGHandlerDevOps extends LemonldapNGHandler {
   ) {
     return new Promise<boolean>((resolve, reject) => {
       if (!lvOpts.lb) vhost = lvOpts.host;
+      // Virtual host names are case-insensitive, like the Host header
+      vhost = vhost.toLowerCase();
       delete lvOpts.lb;
       lvOpts.headers = { Host: vhost };
       const http = require(lvOpts.prot);
@@ -121,7 +123,8 @@ class LemonldapNGHandlerDevOps extends LemonldapNGHandler {
                   this.tsv.locationCondition[vhost].push(cond);
                   this.tsv.locationProtection[vhost].push(prot);
                   this.tsv.locationRegexp[vhost].push(
-                    new RE2(url.replace(/\(\?#.*?\)/g, "")),
+                    // See init.ts: rules are matched case-insensitively
+                    new RE2(url.replace(/\(\?#.*?\)/g, ""), "i"),
                   );
                   this.tsv.locationCount[vhost]++;
                 }

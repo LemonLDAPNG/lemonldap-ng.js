@@ -1,6 +1,6 @@
 {
   "name": "@lemonldap-ng/safelib",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "lemonldap-ng safe library",
   "main": "./lib/index.js",
   "module": "./lib/index.mjs",
