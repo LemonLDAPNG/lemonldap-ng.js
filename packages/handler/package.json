@@ -35,7 +35,7 @@
     "@lemonldap-ng/jwt": "^0.10.0",
     "@lemonldap-ng/logger": "^0.10.0",
     "@lemonldap-ng/message-broker": "^0.10.0",
-    "@lemonldap-ng/safelib": "^0.10.0",
+    "@lemonldap-ng/safelib": "^0.10.1",
     "@lemonldap-ng/session": "^0.10.0",
     "node-fastcgi": "^1.3.3",
     "re2": "^1.26.1"
