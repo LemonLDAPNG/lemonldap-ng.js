@@ -41,3 +41,20 @@ test("encode_base64", () => {
 test("iso/utf8", () => {
   expect(safeLib.iso2unicode(safeLib.unicode2iso("é:à"))).toEqual("é:à");
 });
+
+test("hostname", () => {
+  expect(safeLib.hostname({ headers: { host: "app.example.com" } })).toEqual(
+    "app.example.com",
+  );
+  expect(
+    safeLib.hostname({ headers: { host: "app.example.com:443" } }),
+  ).toEqual("app.example.com");
+  expect(safeLib.hostname({ headers: { host: "[::1]:8080" } })).toEqual("::1");
+  expect(safeLib.hostname({ headers: { host: "my_service:3000" } })).toEqual(
+    "my_service",
+  );
+  expect(
+    safeLib.hostname({ headers: { host: "APP.Example.COM.:443" } }),
+  ).toEqual("app.example.com");
+  expect(safeLib.hostname({ headers: {} })).toBeUndefined();
+});

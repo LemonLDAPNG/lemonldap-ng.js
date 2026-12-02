@@ -14,7 +14,17 @@ class ExtdFunc {
   }
 
   hostname(req: express.Request): string | undefined {
-    return req.headers.host;
+    const host = req.headers.host;
+    if (!host) return undefined;
+    // Strip the port, if any ("example.com:443", "[::1]:8080"), the IPv6
+    // brackets, a trailing dot and normalise the case: the virtual host used
+    // by rules and configuration never contains them, and a raw Host header
+    // must not leak into conditions
+    return host
+      .replace(/:\d+$/, "")
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.$/, "")
+      .toLowerCase();
   }
 
   remote_ip(req: express.Request | http.IncomingMessage): string {

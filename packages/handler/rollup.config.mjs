@@ -35,8 +35,7 @@ function configure(esm, external) {
           sourcemap: true,
           exports: "auto",
         },
-    // normalize-url is a pure ES module
-    external: esm ? [...alwaysExt, "normalize-url"] : alwaysExt,
+    external: alwaysExt,
     plugins: esm
       ? [typescript(), dmts({ dir: "lib" }), commonjs()]
       : [

@@ -1,13 +1,56 @@
 import { LLNG_Session } from "@lemonldap-ng/types";
 import HandlerInit from "./init";
+import { canonicalUri, InvalidUriError, rawRequestUri } from "./canonicalUri";
 import express from "express";
 import http from "http";
-import normalizeUrl from "normalize-url";
+import type RE2 from "re2";
 
 /**
  * Default internal cache timeout in seconds
  */
 const DEFAULT_INTERNAL_CACHE_TIMEOUT = 15;
+
+/**
+ * A Host header is a hostname (or an IP address) with an optional port. Any
+ * other value is refused: a Host header containing a path or a query would
+ * end up in the URLs built for redirections. Underscores are accepted because
+ * Docker Compose and some internal DNS use them.
+ */
+const VALID_HOST =
+  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*\.?)(?::[0-9]{1,5})?$/;
+
+function isValidHost(host: string): boolean {
+  return VALID_HOST.test(host);
+}
+
+/**
+ * A malformed request must not be redirected to the portal: answer with a
+ * plain 400.
+ */
+function sendBadRequest(res: http.ServerResponse) {
+  res.writeHead(400, "Bad request");
+  res.end();
+}
+
+/**
+ * Location rules are matched against the canonical URI. Rules can contain GET
+ * parameters, so the whole URI is tested first, but the path alone is tested
+ * too: an anchored rule such as "^/admin$" must still apply to "/admin?x=1",
+ * as it did when only the pathname was compared.
+ */
+function ruleMatches(regex: RE2, uri: string): boolean {
+  if (regex.test(uri)) return true;
+  const questionMark = uri.indexOf("?");
+  return questionMark > 0 && regex.test(uri.slice(0, questionMark));
+}
+
+/**
+ * Escape a user-controlled value before writing it in a log line: a decoded
+ * URI can contain CR/LF and forge fake log entries.
+ */
+function logValue(value: string): string {
+  return JSON.stringify(value);
+}
 
 export type FastCGI_Opts = {
   mode: string | undefined;
@@ -33,18 +76,34 @@ class LemonldapNGHandler extends HandlerInit {
     res: http.ServerResponse,
     next: Function,
   ) {
-    const vhost = req.headers.host;
-    if (vhost === undefined) {
-      this.userLogger.error("Request without Host header");
-      this.setError(res, "/", 400, "Bad request");
+    /* 1 - get data */
+    const host = req.headers.host;
+    if (host === undefined || !isValidHost(host)) {
+      this.userLogger.error("Missing or invalid Host header");
+      sendBadRequest(res);
+      return;
+    }
+    const vhost = this.resolveAlias(req);
+    const rawUri = rawRequestUri(req.url);
+
+    let uri: string;
+    try {
+      uri = canonicalUri(req.url);
+    } catch (e) {
+      if (e instanceof InvalidUriError) {
+        this.userLogger.warn(`Refusing malformed URI ${logValue(e.uri)}`);
+      } else {
+        // istanbul ignore next
+        this.userLogger.error(
+          `Unable to canonicalize URI: ${logValue(String(e))}`,
+        );
+      }
+      sendBadRequest(res);
       return;
     }
 
-    /* 1 - get data */
-    const uri = new URL(normalizeUrl(vhost + req.url)).pathname || "/";
-
     /* 2 - check for maintenance mode */
-    if (this.tsv.maintenance[vhost])
+    if (this.tsv.maintenance[vhost] ?? this.tsv.maintenance._)
       return this.setError(res, "/", 503, "Service Temporarily Unavailable");
 
     /* 3 - check if current URI is protected */
@@ -62,25 +121,25 @@ class LemonldapNGHandler extends HandlerInit {
     Promise.resolve(this.fetchId(req))
       .then((id) => {
         if (id === "") {
-          return this.goToPortal(res, this.selfUri(<string>vhost, <string>uri));
+          return this.goToPortal(res, this.selfUri(vhost, rawUri, host));
         }
         this.retrieveSession(id, req)
           .then((session) => {
             const user = session[this.tsv.whatToTrace];
             this.userLogger.debug(`User ${user} identified`);
-            this.grant(req, <string>uri, session)
+            this.grant(req, uri, session)
               .then((grantResult) => {
                 if (grantResult) {
                   this.sendHeaders(req, session);
                   this.hideCookie(req);
                   next();
                   this.userLogger.info(
-                    `${vhost}: user ${user} was granted access to ${uri}`,
+                    `${logValue(vhost)}: user ${user} was granted access to ${logValue(uri)}`,
                   );
                 } else {
                   this.forbidden(req, res, session);
                   this.userLogger.notice(
-                    `${vhost}: user ${user} was denied access to ${uri}`,
+                    `${logValue(vhost)}: user ${user} was denied access to ${logValue(uri)}`,
                   );
                 }
               })
@@ -92,21 +151,21 @@ class LemonldapNGHandler extends HandlerInit {
 
           .catch((_e) => {
             /* Expired session */
-            this.goToPortal(res, this.selfUri(<string>vhost, <string>uri));
+            this.goToPortal(res, this.selfUri(vhost, rawUri, host));
           });
       })
       // istanbul ignore next
       .catch((e) => {
         this.userLogger.error(`Unable to fetch session id: ${e}`);
-        this.goToPortal(res, this.selfUri(<string>vhost, <string>uri));
+        this.goToPortal(res, this.selfUri(vhost, rawUri, host));
       });
   }
 
-  selfUri(vhost: string, uri: string) {
+  selfUri(vhost: string, uri: string, host: string = vhost) {
     return (
       (this.tsv.https && this.tsv.https[vhost] ? "https" : "http") +
       "://" +
-      vhost +
+      host +
       uri
     );
   }
@@ -154,16 +213,24 @@ class LemonldapNGHandler extends HandlerInit {
     const vhost = this.resolveAlias(req);
     if (!this.tsv.defaultCondition[vhost]) return false;
     for (let i = 0; i < this.tsv.locationRegexp[vhost].length; i++) {
-      if (this.tsv.locationRegexp[vhost][i].test(uri))
+      if (ruleMatches(this.tsv.locationRegexp[vhost][i], uri))
         return this.tsv.locationProtection[vhost][i];
     }
     return this.tsv.defaultProtection[vhost];
   }
 
   resolveAlias(req: express.Request | http.IncomingMessage) {
-    // @ts-ignore: req.headers.host has already been tested
-    const vhost = req.headers.host?.split(":")[0];
-    return vhost ? this.tsv.vhostAlias[vhost] || vhost : "undef";
+    // @ts-ignore: req.headers.host has already been validated
+    const host: string | undefined = req.headers.host;
+    if (!host) return "undef";
+    // Host names are case-insensitive and may carry a port, IPv6 brackets and
+    // a trailing dot: "TEST1.EXAMPLE.COM.:443" designates "test1.example.com"
+    const vhost = host
+      .replace(/:\d+$/, "")
+      .replace(/^\[|\]$/g, "")
+      .replace(/\.$/, "")
+      .toLowerCase();
+    return this.tsv.vhostAlias[vhost] || vhost;
   }
 
   fetchId(
@@ -272,7 +339,7 @@ class LemonldapNGHandler extends HandlerInit {
       if (this.tsv.locationRegexp[vhost]) {
         for (let i = 0; i < this.tsv.locationRegexp[vhost].length; i++) {
           const regex = this.tsv.locationRegexp[vhost][i];
-          if (regex.test(uri)) {
+          if (ruleMatches(regex, uri)) {
             return resolve(this.tsv.locationCondition[vhost][i](req, session));
           }
         }
@@ -347,8 +414,10 @@ class LemonldapNGHandler extends HandlerInit {
     const urlc =
       this.tsv.portal() +
       (uri
-        ? // @ts-ignore
-          "?url=" + new Buffer.from(encodeURI(uri)).toString("base64")
+        ? // As the Perl handler does, the URL is base64-encoded and then
+          // percent-escaped (+ / = in the base64 alphabet); encoding the URL
+          // itself would alter the resource the user is sent back to
+          "?url=" + encodeURIComponent(Buffer.from(uri).toString("base64"))
         : "") +
       (args ? (uri ? "&" : "?") + args : "");
 
