@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.2
 
 - handler: a user refused by the `default` location rule is answered 403
   instead of 503 (the refusal was rejected as an error, see
