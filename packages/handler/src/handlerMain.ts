@@ -270,8 +270,23 @@ class LemonldapNGHandler extends HandlerInit {
       this.sessionAcc
         .get(id)
         .then((session: LLNG_Session) => {
+          // The store may hold other kinds of sessions under the same kind of
+          // id (OIDC offline sessions when oidcStorage is unset): only an SSO
+          // session authenticates, as the Perl handler opens it with
+          // kind => "SSO". A session that does not say its kind is accepted,
+          // as there.
+          const kind = (session as { _session_kind?: unknown })._session_kind;
+          if (kind !== undefined && kind !== null && kind !== "SSO") {
+            return reject(`Session ${id} is not an SSO session`);
+          }
+          // A missing or non numeric _utime would make the comparison below
+          // false, and the session would never expire
+          const utime = Number(session._utime);
+          if (!session._utime || !Number.isFinite(utime)) {
+            return reject(`Session ${id} has no valid _utime`);
+          }
           if (
-            now - session._utime > this.tsv.timeout ||
+            now - utime > this.tsv.timeout ||
             (this.tsv.timeoutActivity &&
               session._lastSeen &&
               // @ts-ignore: session._lastSeen is defined

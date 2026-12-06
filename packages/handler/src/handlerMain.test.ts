@@ -23,6 +23,10 @@ const dataDir = path.join(__dirname, "__testData__");
 const VHOST = "test1.example.com";
 const SESSION_ID = "dwhosession";
 const OTHER_SESSION_ID = "bobsession";
+const OIDC_SESSION_ID = "oidcofflinesession";
+const KINDLESS_SESSION_ID = "kindlesssession";
+const NO_UTIME_SESSION_ID = "noutimesession";
+const BAD_UTIME_SESSION_ID = "badutimesession";
 
 let app: express.Express;
 let tmpDir: string;
@@ -77,6 +81,30 @@ beforeAll(async () => {
   fs.writeFileSync(
     path.join(sessionsDir, OTHER_SESSION_ID),
     JSON.stringify({ ...session, uid: "bob", _user: "bob" }),
+  );
+  // An OIDC offline session kept in the SSO store: the user's attributes,
+  // another kind, and an _utime in the future
+  fs.writeFileSync(
+    path.join(sessionsDir, OIDC_SESSION_ID),
+    JSON.stringify({
+      ...session,
+      _session_kind: "OIDCI",
+      _utime: now + 30 * 86400,
+    }),
+  );
+  const { _session_kind: _kind, ...kindless } = session;
+  fs.writeFileSync(
+    path.join(sessionsDir, KINDLESS_SESSION_ID),
+    JSON.stringify(kindless),
+  );
+  const { _utime: _u, ...noUtime } = session;
+  fs.writeFileSync(
+    path.join(sessionsDir, NO_UTIME_SESSION_ID),
+    JSON.stringify(noUtime),
+  );
+  fs.writeFileSync(
+    path.join(sessionsDir, BAD_UTIME_SESSION_ID),
+    JSON.stringify({ ...session, _utime: "soon" }),
   );
 
   await init({ configStorage: { confFile: iniFile } });
@@ -172,6 +200,26 @@ describe("default rule", () => {
   it("answers 403 to a user refused by a location rule", async () => {
     expect((await get("/dwho", OTHER_SESSION_ID)).status).toBe(403);
     expect((await get("/deny", SESSION_ID)).status).toBe(403);
+  });
+});
+
+describe("session kind and lifetime", () => {
+  const toPortal = (res: request.Response) => {
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/^http:\/\/auth\.example\.com\//);
+  };
+
+  it("refuses a session of another kind than SSO", async () => {
+    toPortal(await get("/admin/page", OIDC_SESSION_ID));
+  });
+
+  it("accepts a session that does not say its kind", async () => {
+    expect((await get("/admin/page", KINDLESS_SESSION_ID)).status).toBe(200);
+  });
+
+  it("refuses a session without a valid _utime", async () => {
+    toPortal(await get("/admin/page", NO_UTIME_SESSION_ID));
+    toPortal(await get("/admin/page", BAD_UTIME_SESSION_ID));
   });
 });
 
