@@ -22,6 +22,7 @@ const dataDir = path.join(__dirname, "__testData__");
 
 const VHOST = "test1.example.com";
 const SESSION_ID = "dwhosession";
+const OTHER_SESSION_ID = "bobsession";
 
 let app: express.Express;
 let tmpDir: string;
@@ -51,6 +52,8 @@ beforeAll(async () => {
       "^/admin": "accept",
       "^/public$": "skip",
       ...conf.locationRules[VHOST],
+      // The default rule refuses everybody but dwho
+      default: "$uid == 'dwho'",
     },
   };
   conf.exportedHeaders = { "TEST1.EXAMPLE.COM": conf.exportedHeaders[VHOST] };
@@ -71,6 +74,10 @@ beforeAll(async () => {
   session._utime = now;
   session._lastAuthnUTime = now;
   fs.writeFileSync(path.join(sessionsDir, SESSION_ID), JSON.stringify(session));
+  fs.writeFileSync(
+    path.join(sessionsDir, OTHER_SESSION_ID),
+    JSON.stringify({ ...session, uid: "bob", _user: "bob" }),
+  );
 
   await init({ configStorage: { confFile: iniFile } });
 
@@ -149,6 +156,22 @@ describe("access control", () => {
     expect((await get("/public")).status).toBe(200);
     expect((await get("/public%3Fx")).status).toBe(302);
     expect((await get("/public%253Fx")).status).toBe(302);
+  });
+});
+
+describe("default rule", () => {
+  it("lets through a user accepted by the default rule", async () => {
+    expect((await get("/", SESSION_ID)).status).toBe(200);
+  });
+
+  it("answers 403, not 503, to a user refused by the default rule", async () => {
+    const res = await get("/", OTHER_SESSION_ID);
+    expect(res.status).toBe(403);
+  });
+
+  it("answers 403 to a user refused by a location rule", async () => {
+    expect((await get("/dwho", OTHER_SESSION_ID)).status).toBe(403);
+    expect((await get("/deny", SESSION_ID)).status).toBe(403);
   });
 });
 

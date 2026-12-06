@@ -344,9 +344,9 @@ class LemonldapNGHandler extends HandlerInit {
           }
         }
       }
-      this.tsv.defaultCondition[vhost](req, session)
-        ? resolve(true)
-        : reject("Unauthorized");
+      // A refusal is not an error: like a location rule, resolve(false) lets
+      // run() answer 403 instead of 503
+      resolve(!!this.tsv.defaultCondition[vhost](req, session));
     });
   }
 
