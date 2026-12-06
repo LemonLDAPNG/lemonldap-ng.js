@@ -1,0 +1,7 @@
+[
+  {
+    "id": "tar",
+    "until": "2027-03-06",
+    "reason": "tar is only reached through node-gyp (re2, sqlite3), at install time, to unpack the Node headers tarball downloaded from nodejs.org when a native module is built from source; no package of this repository uses it at run time. The fixed releases (tar >= 8.0.2) break node-gyp 12 and 13, which require tar ^7 and call tar.extract() as a stream ('extract needs input or file'). Drop this entry once node-gyp accepts a fixed tar."
+  }
+]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- handler: a user refused by the `default` location rule is answered 403
+  instead of 503 (the refusal was rejected as an error, see
+  [ldap-rest#855](https://github.com/linagora/ldap-rest/issues/855))
+
 ## 0.10.1
 
 - handler: **security** — rules are matched against a canonical request URI

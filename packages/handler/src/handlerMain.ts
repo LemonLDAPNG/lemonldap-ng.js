@@ -329,12 +329,15 @@ class LemonldapNGHandler extends HandlerInit {
   ) {
     return new Promise<boolean>((resolve, reject) => {
       const vhost = this.resolveAlias(req);
+      const unknown = `No configuration found for ${vhost} (or not listed in Node.js virtualHosts)`;
       if (
         !Object.prototype.hasOwnProperty.call(this.tsv.defaultCondition, vhost)
       ) {
-        return reject(
-          `No configuration found for ${vhost} (or not listed in Node.js virtualHosts)`,
-        );
+        return reject(unknown);
+      }
+      const defaultCondition = this.tsv.defaultCondition[vhost];
+      if (typeof defaultCondition !== "function") {
+        return reject(unknown);
       }
       if (this.tsv.locationRegexp[vhost]) {
         for (let i = 0; i < this.tsv.locationRegexp[vhost].length; i++) {
@@ -344,9 +347,9 @@ class LemonldapNGHandler extends HandlerInit {
           }
         }
       }
-      this.tsv.defaultCondition[vhost](req, session)
-        ? resolve(true)
-        : reject("Unauthorized");
+      // A refusal is not an error: like a location rule, resolve(false) lets
+      // run() answer 403 instead of 503
+      resolve(!!defaultCondition(req, session));
     });
   }
 
