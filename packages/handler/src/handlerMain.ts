@@ -329,9 +329,13 @@ class LemonldapNGHandler extends HandlerInit {
   ) {
     return new Promise<boolean>((resolve, reject) => {
       const vhost = this.resolveAlias(req);
-      if (
-        !Object.prototype.hasOwnProperty.call(this.tsv.defaultCondition, vhost)
-      ) {
+      const defaultCondition = Object.prototype.hasOwnProperty.call(
+        this.tsv.defaultCondition,
+        vhost,
+      )
+        ? this.tsv.defaultCondition[vhost]
+        : undefined;
+      if (typeof defaultCondition !== "function") {
         return reject(
           `No configuration found for ${vhost} (or not listed in Node.js virtualHosts)`,
         );
@@ -346,7 +350,7 @@ class LemonldapNGHandler extends HandlerInit {
       }
       // A refusal is not an error: like a location rule, resolve(false) lets
       // run() answer 403 instead of 503
-      resolve(!!this.tsv.defaultCondition[vhost](req, session));
+      resolve(!!defaultCondition(req, session));
     });
   }
 
