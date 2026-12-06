@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.3
+
+- handler: **security** — only an SSO session authenticates: a session the
+  store holds under the cookie value with another `_session_kind` (an OIDC
+  session when `oidcStorage` is unset) is refused, as in the Perl handler; a
+  session without a numeric `_utime` is treated as expired
+
 ## 0.10.2
 
 - handler: a user refused by the `default` location rule is answered 403
