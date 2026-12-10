@@ -31,7 +31,7 @@
     "*.md"
   ],
   "dependencies": {
-    "mongodb": "^4.0.7"
+    "mongodb": "^7.8.0"
   },
   "bugs": {
     "url": "https://gitlab.ow2.org/lemonldap-ng/lemonldap-ng/issues"
