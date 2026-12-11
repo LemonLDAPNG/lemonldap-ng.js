@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.4
+
+- conf-mongodb: update mongodb dependency to 7.8.0 (GHSA-qmhq-mh7j-xr7c)
+
 ## 0.10.3
 
 - handler: **security** — only an SSO session authenticates: a session the
