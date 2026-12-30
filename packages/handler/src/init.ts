@@ -147,21 +147,6 @@ abstract class HandlerInit implements MsgActionHandler {
             Object.keys(this.localConf).forEach((k) => {
               conf[k] = this.localConf[k];
             });
-            ["https", "port", "maintenance"].forEach((k) => {
-              if (conf[k] !== undefined) {
-                // @ts-ignore; k is in TSV type
-                this.tsv[k] = { _: conf[k] };
-                if (conf.vhostOptions) {
-                  const name = `vhost${ucFirst(k)}`;
-                  Object.keys(conf.vhostOptions).forEach((vhost: string) => {
-                    // @ts-ignore: val is a number
-                    const val: number = conf.vhostOptions[vhost][name];
-                    // @ts-ignore; k is in TSV type
-                    if (val > 0) this.tsv[k][vhost.toLowerCase()] = val;
-                  });
-                }
-              }
-            });
             if (!conf.portal) throw new Error("portal should be defined");
             //if ( conf.portal.match(/[\$\(&\|"']/) ) {
             //  this.tsv.portal = self.conditionSubs(conf.portal)[0];
@@ -217,6 +202,61 @@ abstract class HandlerInit implements MsgActionHandler {
             );
 
             /**
+             * Virtual hosts initialization
+             *
+             * Options, rules, headers and aliases are built apart, then replace the
+             * previous ones all at once: a reload must not keep anything from
+             * the previous configuration (the first matching rule wins, an old
+             * rule would hide the new one), and must not leave the handler
+             * with a part of the rules if one of them is invalid.
+             */
+            const vhosts: Pick<
+              TSV,
+              | "https"
+              | "port"
+              | "maintenance"
+              | "defaultCondition"
+              | "defaultProtection"
+              | "locationCondition"
+              | "locationCount"
+              | "locationProtection"
+              | "locationRegexp"
+              | "headerList"
+              | "forgeHeaders"
+              | "vhostAlias"
+            > = {
+              https: {},
+              port: {},
+              maintenance: {},
+              defaultCondition: {},
+              defaultProtection: {},
+              locationCondition: {},
+              locationCount: {},
+              locationProtection: {},
+              locationRegexp: {},
+              headerList: {},
+              forgeHeaders: {},
+              vhostAlias: {},
+            };
+            const safe: { [vhost: string]: SafeLib } = {};
+
+            /**
+             * Virtual host options initialization: the global value, in "_",
+             * and the ones of the virtual hosts, set with or without it
+             */
+            (["https", "port", "maintenance"] as const).forEach((k) => {
+              // @ts-ignore: conf[k] has the type of the option
+              if (conf[k] !== undefined) vhosts[k]._ = conf[k];
+              const name = `vhost${ucFirst(k)}`;
+              Object.keys(conf.vhostOptions || {}).forEach((vhost: string) => {
+                // @ts-ignore: val is a number
+                const val: number = conf.vhostOptions[vhost]?.[name];
+                // @ts-ignore: val has the type of the option
+                if (val > 0) vhosts[k][vhost.toLowerCase()] = val;
+              });
+            });
+
+            /**
              * Location rules initialization
              */
 
@@ -224,31 +264,26 @@ abstract class HandlerInit implements MsgActionHandler {
               // Configuration keys are matched case-insensitively too
               const name = vhost.toLowerCase();
               if (this.vhostList.indexOf(name) == -1) return;
-              this.tsv.locationCount[name] = 0;
-              [
-                "locationRegexp",
-                "locationProtection",
-                "locationCondition",
-              ].forEach((k) => {
-                // @ts-ignore: fields declared in TSV type
-                if (this.tsv[k][name] === undefined) this.tsv[k][name] = [];
-              });
-              if (!this.safe[name]) this.safe[name] = new SafeLib(conf);
+              // Two keys may differ only by their case: keep the rules of both
+              if (!vhosts.locationRegexp[name]) {
+                vhosts.locationCount[name] = 0;
+                vhosts.locationRegexp[name] = [];
+                vhosts.locationProtection[name] = [];
+                vhosts.locationCondition[name] = [];
+                safe[name] = new SafeLib(conf);
+              }
 
               // @ts-ignore conf.locationRules[vhost] exists
               const rules = conf.locationRules[vhost];
               Object.keys(rules).forEach((url) => {
-                const [cond, prot] = this.conditionSub(
-                  rules[url],
-                  this.safe[name],
-                );
+                const [cond, prot] = this.conditionSub(rules[url], safe[name]);
                 if (url === "default") {
-                  this.tsv.defaultCondition[name] = cond;
-                  this.tsv.defaultProtection[name] = prot;
+                  vhosts.defaultCondition[name] = cond;
+                  vhosts.defaultProtection[name] = prot;
                 } else {
-                  this.tsv.locationCondition[name].push(cond);
-                  this.tsv.locationProtection[name].push(prot);
-                  this.tsv.locationRegexp[name].push(
+                  vhosts.locationCondition[name].push(cond);
+                  vhosts.locationProtection[name].push(prot);
+                  vhosts.locationRegexp[name].push(
                     // Rules are matched case-insensitively: a Node.js
                     // application often runs on a case-insensitive file
                     // system (macOS, Windows) or router, so "/ADMIN/SECRET"
@@ -257,14 +292,14 @@ abstract class HandlerInit implements MsgActionHandler {
                     // inside a case-insensitive expression
                     new RE2(url.replace(/\(\?#.*?\)/g, ""), "i"),
                   );
-                  this.tsv.locationCount[name]++;
+                  vhosts.locationCount[name]++;
                 }
               });
-              if (!this.tsv.defaultCondition[name]) {
+              if (!vhosts.defaultCondition[name]) {
                 // istanbul ignore next
-                this.tsv.defaultCondition[name] = () => true;
+                vhosts.defaultCondition[name] = () => true;
                 // istanbul ignore next
-                this.tsv.defaultProtection[name] = 0;
+                vhosts.defaultProtection[name] = 0;
               }
             });
 
@@ -281,19 +316,21 @@ abstract class HandlerInit implements MsgActionHandler {
                   conf.exportedHeaders[vhost]
                 );
                 if (this.vhostList.indexOf(name) == -1) return;
-                if (!this.tsv.headerList[name]) this.tsv.headerList[name] = [];
+                // Headers may be set for a virtual host without any rule
+                if (!safe[name]) safe[name] = new SafeLib(conf);
+                vhosts.headerList[name] = [];
                 let sub = "";
                 Object.keys(headers).forEach((header: string) => {
-                  this.tsv.headerList[name].push(header);
+                  vhosts.headerList[name].push(header);
                   sub += `'${header}': ${this.substitute(headers[header])},`;
                 });
                 sub = sub.replace(/,$/, "");
                 vm.runInContext(
                   `fg = function(session) {return {${sub}};}`,
-                  this.safe[name],
+                  safe[name],
                 );
                 // @ts-ignore: fg is now defined
-                this.tsv.forgeHeaders[name] = this.safe[name].fg;
+                vhosts.forgeHeaders[name] = safe[name].fg;
               });
             }
 
@@ -308,12 +345,18 @@ abstract class HandlerInit implements MsgActionHandler {
                 if (conf.vhostOptions[vhost].aliases) {
                   // @ts-ignore: conf.vhostOptions[vhost] is defined
                   conf.vhostOptions[vhost].aliases.forEach((alias: string) => {
-                    this.tsv.vhostAlias[alias.toLowerCase()] =
+                    vhosts.vhostAlias[alias.toLowerCase()] =
                       vhost.toLowerCase();
                   });
                 }
               });
             }
+
+            Object.assign(this.tsv, vhosts);
+            this.safe = safe;
+            // The DevOps handler loads its virtual hosts again
+            if (this.tsv.lastVhostUpdate) this.tsv.lastVhostUpdate = {};
+
             this.tsv.cookieDetect = new RE2(
               `\\b${this.tsv.cookieName}=([^;]+)`,
             );
