@@ -1,15 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.10.5
 
 - handler: **security** — the exported headers (`Auth-User`...) sent by the
   client are removed, whatever their case, also on a `skip` location: an
   application reading them in lower case or with `req.get()` got the value of
   the client. They can now be read with any case. An exported `Authorization`
   or `Cookie` is therefore removed on `skip` locations too, as in Perl
+  (GHSA-gvxv-x6jj-p926)
 - handler: **security** — a configuration reload replaces the previous location
   rules, headers, aliases and maintenance mode instead of adding to them: a rule
-  that became stricter was ignored until the next restart
+  that became stricter was ignored until the next restart (GHSA-8456-3xrm-p643)
 - handler: `vhostMaintenance`, `vhostHttps` and `vhostPort` are honoured without
   the global option, as in Perl. **Check them before upgrading**: they were
   ignored in that case
