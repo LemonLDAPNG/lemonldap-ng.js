@@ -18,6 +18,8 @@
   whole initialization fail
 - handler: a session storage that cannot be opened makes the initialization or
   the reload fail, instead of an unhandled rejection
+- handler: during a reload, or when it fails, the previous session storage and
+  rules are used: users were redirected to the portal
 
 ## 0.10.4
 

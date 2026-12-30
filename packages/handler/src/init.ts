@@ -163,15 +163,16 @@ abstract class HandlerInit implements MsgActionHandler {
               throw new Error("Missing session storage configuration");
             this.tsv.sessionStorageModule = conf["globalStorage"];
             this.tsv.sessionStorageOptions = conf["globalStorageOptions"];
+            let sessionAcc: Session;
             try {
-              this.sessionAcc = new Session({
+              sessionAcc = new Session({
                 storageModule: conf["globalStorage"],
                 storageModuleOptions: conf["globalStorageOptions"],
               });
               // The result is read once the rules are loaded: if one of them is
               // invalid, nobody reads it and a failure here must not stop the
               // process as an unhandled rejection
-              this.sessionAcc.ready.catch(() => {});
+              sessionAcc.ready.catch(() => {});
             } catch (e) {
               // istanbul ignore next
               throw new Error(`Unable to load session module: ${e}`, {
@@ -356,16 +357,19 @@ abstract class HandlerInit implements MsgActionHandler {
               });
             }
 
-            Object.assign(this.tsv, vhosts);
-            this.safe = safe;
-            // The DevOps handler loads its virtual hosts again
-            if (this.tsv.lastVhostUpdate) this.tsv.lastVhostUpdate = {};
-
             this.tsv.cookieDetect = new RE2(
               `\\b${this.tsv.cookieName}=([^;]+)`,
             );
-            this.sessionAcc.ready.then(
+            sessionAcc.ready.then(
               () => {
+                // Requests use the previous sessions and rules until the new
+                // ones are ready, and keep them if this fails
+                this.sessionAcc = sessionAcc;
+                Object.assign(this.tsv, vhosts);
+                this.safe = safe;
+                // The DevOps handler loads its virtual hosts again
+                if (this.tsv.lastVhostUpdate) this.tsv.lastVhostUpdate = {};
+
                 Logger(conf, true)
                   .then(async (logger) => {
                     this.userLogger = logger;

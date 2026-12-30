@@ -241,11 +241,18 @@ describe("other virtual host settings after a reload", () => {
     expect(await status("/")).toBe(503);
   });
 
-  it("fails when the session storage cannot be opened", async () => {
-    await start({});
+  it("keeps the sessions and rules when the new session storage cannot be opened", async () => {
+    await start({
+      locationRules: { [VHOST]: { "^/admin": "deny", default: "accept" } },
+    });
     await expect(
-      reload({ globalStorage: "Apache::Session::Missing" }),
+      reload({
+        globalStorage: "Apache::Session::Missing",
+        locationRules: { [VHOST]: { default: "accept" } },
+      }),
     ).rejects.toMatch(/session storage/);
+    expect(await status("/")).toBe(200);
+    expect(await status("/admin")).toBe(403);
   }, 3000);
 
   it("stays in maintenance when the new configuration is invalid", async () => {
