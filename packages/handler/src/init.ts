@@ -318,7 +318,7 @@ abstract class HandlerInit implements MsgActionHandler {
                 if (this.vhostList.indexOf(name) == -1) return;
                 // Headers may be set for a virtual host without any rule
                 if (!safe[name]) safe[name] = new SafeLib(conf);
-                vhosts.headerList[name] = [];
+                if (!vhosts.headerList[name]) vhosts.headerList[name] = [];
                 let sub = "";
                 Object.keys(headers).forEach((header: string) => {
                   vhosts.headerList[name].push(header);

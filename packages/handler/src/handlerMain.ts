@@ -113,6 +113,7 @@ class LemonldapNGHandler extends HandlerInit {
       this.lastSessionId = null;
       this.lastSessionData = null;
       this.lastSessionTime = 0;
+      this.cleanHeaders(req);
       this.hideCookie(req);
       return next();
     }
@@ -368,11 +369,44 @@ class LemonldapNGHandler extends HandlerInit {
     });
   }
 
+  /**
+   * Remove from the request the headers that only the handler may set, whatever
+   * their case and with "_" for "-", as the Perl handler does
+   */
+  cleanHeaders(req: express.Request | http.IncomingMessage) {
+    const normalize = (name: string) => name.toLowerCase().replace(/_/g, "-");
+    const reserved = new Set(
+      ["Lm-Remote-User"]
+        .concat(this.tsv.headerList[this.resolveAlias(req)] || [])
+        .map(normalize),
+    );
+    const isReserved = (name: string) =>
+      reserved.has(normalize(name)) || /^header(?:name|value)\d+$/i.test(name);
+
+    Object.getOwnPropertyNames(req.headers)
+      .filter(isReserved)
+      .forEach((name) => delete req.headers[name]);
+    // Computed by Node.js on first access, from the initial length of
+    // rawHeaders: to be read before removing anything there
+    const distinct = req.headersDistinct || {};
+    Object.keys(distinct)
+      .filter(isReserved)
+      .forEach((name) => delete distinct[name]);
+    // rawHeaders is a flat list: name, value, name, value...
+    const raw = req.rawHeaders || [];
+    for (let i = raw.length - 2; i >= 0; i -= 2) {
+      if (isReserved(raw[i])) raw.splice(i, 2);
+    }
+  }
+
   sendHeaders(
     req: express.Request | http.IncomingMessage,
     session: LLNG_Session,
   ) {
     const vhost = this.resolveAlias(req);
+    // Before anything that may fail: without a value to export, the
+    // application must not see the one of the client
+    this.cleanHeaders(req);
     try {
       let i = 0;
       // @ts-ignore
@@ -381,6 +415,21 @@ class LemonldapNGHandler extends HandlerInit {
       Object.keys(map).forEach((k: string) => {
         i++;
         req.headers[k] = map[k];
+        // Node.js applications read headers in lower case, as req.get() does.
+        // Not enumerable, so that copying the headers (proxy, FastCGI answer)
+        // does not send them twice
+        const lower = k.toLowerCase();
+        if (lower !== k) {
+          Object.defineProperty(req.headers, lower, {
+            value: map[k],
+            configurable: true,
+            enumerable: false,
+            writable: true,
+          });
+        }
+        if (req.headersDistinct && map[k] !== undefined) {
+          req.headersDistinct[lower] = [map[k]];
+        }
         req.rawHeaders.push(k, map[k]);
 
         // req.redirect is defined when running under express. If not
