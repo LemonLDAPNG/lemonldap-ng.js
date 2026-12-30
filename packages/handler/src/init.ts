@@ -168,6 +168,10 @@ abstract class HandlerInit implements MsgActionHandler {
                 storageModule: conf["globalStorage"],
                 storageModuleOptions: conf["globalStorageOptions"],
               });
+              // The result is read once the rules are loaded: if one of them is
+              // invalid, nobody reads it and a failure here must not stop the
+              // process as an unhandled rejection
+              this.sessionAcc.ready.catch(() => {});
             } catch (e) {
               // istanbul ignore next
               throw new Error(`Unable to load session module: ${e}`, {
@@ -360,27 +364,30 @@ abstract class HandlerInit implements MsgActionHandler {
             this.tsv.cookieDetect = new RE2(
               `\\b${this.tsv.cookieName}=([^;]+)`,
             );
-            this.sessionAcc.ready.then(() => {
-              Logger(conf, true)
-                .then(async (logger) => {
-                  this.userLogger = logger;
-                  // Initialize message broker after logger is ready
-                  const brokerInitialized = await this.msgBrokerInit(conf);
-                  if (!brokerInitialized) {
-                    this.userLogger.info(
-                      "Handler initialized without message broker (real-time events disabled)",
-                    );
-                  }
-                  // Start event loop for checking broker messages
-                  this.startEventLoop();
-                  resolve(true);
-                })
-                .catch((e) => {
-                  // Logger initialization failed, throw error
-                  // istanbul ignore next
-                  throw new Error(`Logger error: ${e}`);
-                });
-            });
+            this.sessionAcc.ready.then(
+              () => {
+                Logger(conf, true)
+                  .then(async (logger) => {
+                    this.userLogger = logger;
+                    // Initialize message broker after logger is ready
+                    const brokerInitialized = await this.msgBrokerInit(conf);
+                    if (!brokerInitialized) {
+                      this.userLogger.info(
+                        "Handler initialized without message broker (real-time events disabled)",
+                      );
+                    }
+                    // Start event loop for checking broker messages
+                    this.startEventLoop();
+                    resolve(true);
+                  })
+                  .catch((e) => {
+                    // Logger initialization failed, throw error
+                    // istanbul ignore next
+                    throw new Error(`Logger error: ${e}`);
+                  });
+              },
+              (e) => reject(`Unable to open the session storage: ${e}`),
+            );
           })
           .catch((e: string) => {
             // istanbul ignore next

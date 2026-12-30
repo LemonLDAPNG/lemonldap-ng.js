@@ -241,6 +241,13 @@ describe("other virtual host settings after a reload", () => {
     expect(await status("/")).toBe(503);
   });
 
+  it("fails when the session storage cannot be opened", async () => {
+    await start({});
+    await expect(
+      reload({ globalStorage: "Apache::Session::Missing" }),
+    ).rejects.toMatch(/session storage/);
+  }, 3000);
+
   it("stays in maintenance when the new configuration is invalid", async () => {
     await start({ maintenance: 1 });
     await expect(

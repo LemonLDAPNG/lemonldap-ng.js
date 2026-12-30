@@ -16,6 +16,8 @@
   ignored in that case
 - handler: headers set for a virtual host without any rule no longer make the
   whole initialization fail
+- handler: a session storage that cannot be opened makes the initialization or
+  the reload fail, instead of an unhandled rejection
 
 ## 0.10.4
 
