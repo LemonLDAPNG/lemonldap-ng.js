@@ -87,5 +87,11 @@
     "serialize-javascript": "^7.0.3",
     "tar": "^7.5.8"
   },
-  "version": ""
+  "version": "",
+  "allowScripts": {
+    "oracledb": true,
+    "modern-syslog": true,
+    "re2@1.26.1": true,
+    "sqlite3": true
+  }
 }
