@@ -1,10 +1,19 @@
-import fetch from "node-fetch";
 import { LLNG_Conf, Conf_Accessor } from "@lemonldap-ng/types";
 
 export type REST_Args = {
   baseUrl: string;
   user?: string;
   password?: string;
+};
+
+// The built-in fetch only says "fetch failed": the reason is in "cause"
+const withReason = (err: unknown) => {
+  const cause = (err as Error)?.cause as NodeJS.ErrnoException | undefined;
+  // The message is empty when several addresses were tried
+  const reason = cause?.message || cause?.code;
+  return reason
+    ? new Error(`${(err as Error).message}: ${reason}`, { cause })
+    : err;
 };
 
 class RESTConf implements Conf_Accessor {
@@ -98,7 +107,7 @@ class RESTConf implements Conf_Accessor {
           if (typeof value !== "object") return reject("Bad JSON response");
           resolve(value as LLNG_Conf);
         })
-        .catch((err) => reject(err));
+        .catch((err) => reject(withReason(err)));
     });
   }
 }

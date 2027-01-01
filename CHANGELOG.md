@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- conf-rest, session-rest: use the `fetch` built into Node.js (18 or later)
+  instead of `node-fetch`, which pulled the deprecated `node-domexception`. It
+  refuses the ports blocked by the Fetch standard, 6000 or 10080 for example
+  ([#78](https://github.com/LemonLDAPNG/lemonldap-ng.js/issues/78))
+
 ## 0.10.5
 
 - handler: **security** — the exported headers (`Auth-User`...) sent by the

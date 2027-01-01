@@ -54,3 +54,23 @@ test("able to get session", async () => {
   const session = await sessionConn.get(id);
   expect(session.f1).toEqual("field 1");
 });
+
+test("network failure gives its reason", async () => {
+  // Get a port where nothing listens
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, resolve));
+  const address = closed.address() as { port: number };
+  await new Promise((resolve) => closed.close(resolve));
+
+  const conn = new sessionREST({ baseUrl: `http://localhost:${address.port}` });
+  await expect(conn.get(id)).rejects.toThrow(/ECONNREFUSED/);
+});
+
+test("HTTP error gives its status", async () => {
+  handler = (_req, res) => {
+    res.statusCode = 404;
+    res.end();
+  };
+  const conn = new sessionREST({ baseUrl: `http://localhost:${port}` });
+  await expect(conn.get(id)).rejects.toEqual(404);
+});

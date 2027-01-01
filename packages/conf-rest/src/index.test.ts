@@ -95,3 +95,23 @@ test("required fields", () => {
     });
   }).toThrow(/password required/);
 });
+
+test("network failure gives its reason", async () => {
+  // Get a port where nothing listens
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, resolve));
+  const address = closed.address() as { port: number };
+  await new Promise((resolve) => closed.close(resolve));
+
+  const conn = new REST({ baseUrl: `http://localhost:${address.port}` });
+  await expect(conn.lastCfg()).rejects.toThrow(/ECONNREFUSED/);
+});
+
+test("HTTP error gives its status", async () => {
+  handler = (_req, res) => {
+    res.statusCode = 404;
+    res.end();
+  };
+  const conn = new REST({ baseUrl: `http://localhost:${port}` });
+  await expect(conn.lastCfg()).rejects.toEqual(404);
+});

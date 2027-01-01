@@ -30,12 +30,6 @@
     "LICENSE",
     "*.md"
   ],
-  "dependencies": {
-    "data-uri-to-buffer": "^4.0.0",
-    "fetch-blob": "^3.1.5",
-    "formdata-polyfill": "^4.0.10",
-    "node-fetch": "^3.2.6"
-  },
   "bugs": {
     "url": "https://gitlab.ow2.org/lemonldap-ng/lemonldap-ng/issues"
   },
